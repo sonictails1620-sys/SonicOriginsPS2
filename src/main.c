@@ -5,6 +5,7 @@
 #include <iopcontrol.h>
 #include <iopheap.h>
 #include <sbv_patches.h>
+#include <libcdvd.h>
 #include <libpad.h>
 #include <audsrv.h>
 #include <gsKit.h>
@@ -31,8 +32,8 @@ typedef struct {
 
 static GameEntry games[MAX_GAMES] = {
     { "SONIC 1 FOREVER",          "Green Hill Zone - RSDKv4",    "cdfs:/S1F/RSDKV4.ELF;1",     "cdfs:/AUDIO/BGM_S1.WAV;1",    GS_SETREG_RGBAQ(0x20, 0x80, 0xFF, 0x80, 0x00), 0 },
-    { "SONIC 2 ABSOLUTE",         "Emerald Hill Zone - RSDKv4",  "cdfs:/S2A/RSDKV4.ELF;1",     "cdfs:/AUDIO/BGM_S2.WAV;1",    GS_SETREG_RGBAQ(0xFF, 0xA5, 0x00, 0x80, 0x00), 0 },
-    { "SONIC CD MIRACLE EDITION", "Palmtree Panic - RSDKv3",     "cdfs:/SCD/RSDKV3.ELF;1",     "cdfs:/AUDIO/BGM_SCD.WAV;1",   GS_SETREG_RGBAQ(0xD0, 0x40, 0xFF, 0x80, 0x00), 0 },
+    { "SONIC 2 ABSOLUTE",         "Chemical Plant - RSDKv4",     "cdfs:/S2A/RSDKV4.ELF;1",     "cdfs:/AUDIO/BGM_S2.WAV;1",    GS_SETREG_RGBAQ(0xFF, 0xA5, 0x00, 0x80, 0x00), 0 },
+    { "SONIC CD MIRACLE EDITION", "Stardust Speedway - RSDKv3",  "cdfs:/SCD/RSDKV3.ELF;1",     "cdfs:/AUDIO/BGM_SCD.WAV;1",   GS_SETREG_RGBAQ(0xD0, 0x40, 0xFF, 0x80, 0x00), 0 },
     { "SONIC 3 A.I.R.",           "Angel Island Zone - Edition", "cdfs:/S3AIR/PICODRIVE.ELF;1", "cdfs:/AUDIO/BGM_S3.WAV;1",    GS_SETREG_RGBAQ(0xFF, 0x30, 0x30, 0x80, 0x00), 0 },
     { "SONIC MANIA PLUS",         "Studiopolis Zone [SECRETO]",  "cdfs:/MANIA/RSDKV5.ELF;1",   "cdfs:/AUDIO/BGM_MANIA.WAV;1", GS_SETREG_RGBAQ(0xFF, 0xD7, 0x00, 0x80, 0x00), 1 }
 };
@@ -63,6 +64,7 @@ static void init_modules(void) {
     SifLoadModule("rom0:SIO2MAN", 0, NULL);
     SifLoadModule("rom0:PADMAN", 0, NULL);
     SifLoadModule("rom0:LIBSD", 0, NULL);
+    sceCdInit(SCECdINoD);
     SifExecModuleBuffer(audsrv_irx, size_audsrv_irx, 0, NULL, &ret);
     audsrv_init();
 }
