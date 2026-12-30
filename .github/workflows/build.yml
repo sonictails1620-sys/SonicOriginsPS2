@@ -1,0 +1,32 @@
+name: Build Sonic Origins PS2 ISO
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-ps2:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile and Build ISO in ps2dev Docker
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src ps2dev/ps2dev:latest sh -c '
+            apk add --no-cache make cdrkit &&
+            make &&
+            mkdir -p iso_root/IRX iso_root/AUDIO iso_root/S1F iso_root/S2A iso_root/SCD iso_root/S3AIR iso_root/MANIA &&
+            cp BOOT.ELF SYSTEM.CNF iso_root/ &&
+            cp $PS2SDK/iop/irx/audsrv.irx iso_root/IRX/AUDSRV.IRX &&
+            mkisofs -l -o SonicOriginsPS2.iso iso_root/
+          '
+
+      - name: Upload ISO and ELF Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SonicOriginsPS2-Build
+          path: |
+            BOOT.ELF
+            SonicOriginsPS2.iso
