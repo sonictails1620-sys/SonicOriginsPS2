@@ -13,7 +13,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+
+extern unsigned char audsrv_irx[];
+extern unsigned int size_audsrv_irx;
 
 #define MAX_GAMES 5
 #define AUDIO_CHUNK 4096
@@ -57,10 +59,11 @@ static void reset_iop(void) {
 }
 
 static void init_modules(void) {
+    int ret = 0;
     SifLoadModule("rom0:SIO2MAN", 0, NULL);
     SifLoadModule("rom0:PADMAN", 0, NULL);
     SifLoadModule("rom0:LIBSD", 0, NULL);
-    SifLoadModule("cdfs:/IRX/AUDSRV.IRX;1", 0, NULL);
+    SifExecModuleBuffer(audsrv_irx, size_audsrv_irx, 0, NULL, &ret);
     audsrv_init();
 }
 
@@ -132,13 +135,10 @@ int main(int argc, char *argv[]) {
     padInit(0);
     padPortOpen(0, 0, padBuf);
 
-    dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC, D_CTRL_STD_OFF, D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
-    dmaKit_chan_init(DMA_CHANNEL_GIF);
-
     GSGLOBAL *gsGlobal = gsKit_init_global();
     gsGlobal->Mode = GS_MODE_NTSC;
-    gsGlobal->Interlace = GS_NONINTERLACED;
-    gsGlobal->Field = GS_FRAME;
+    gsGlobal->Interlace = GS_INTERLACED;
+    gsGlobal->Field = GS_FIELD;
     gsGlobal->Width = 640;
     gsGlobal->Height = 448;
     gsGlobal->PSM = GS_PSM_CT24;
@@ -146,7 +146,12 @@ int main(int argc, char *argv[]) {
     gsGlobal->DoubleBuffering = GS_SETTING_ON;
     gsGlobal->ZBuffering = GS_SETTING_OFF;
 
+    dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC, D_CTRL_STD_OFF, D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
+    dmaKit_chan_init(DMA_CHANNEL_GIF);
+
     gsKit_init_screen(gsGlobal);
+    gsKit_mode_switch(gsGlobal, GS_ONESHOT);
+
     GSFONTM *gsFontM = gsKit_init_fontm();
     gsKit_fontm_upload(gsGlobal, gsFontM);
     gsFontM->Spacing = 0.85f;
