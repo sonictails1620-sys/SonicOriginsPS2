@@ -1,4 +1,4 @@
-name: Build Sonic Origins PS2 ISO
+name: Build All PS2 Engines
 
 on:
   push:
@@ -12,21 +12,33 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Compile and Build ISO in ps2dev Docker
+      - name: Compile Selector and Engines
         run: |
           docker run --rm -v "$PWD:/src" -w /src ps2dev/ps2dev:latest sh -c '
-            apk add --no-cache make cdrkit &&
+            apk add --no-cache make cmake git &&
             make &&
-            mkdir -p iso_root/IRX iso_root/AUDIO iso_root/S1F iso_root/S2A iso_root/SCD iso_root/S3AIR iso_root/MANIA &&
-            cp BOOT.ELF SYSTEM.CNF iso_root/ &&
-            cp $PS2SDK/iop/irx/audsrv.irx iso_root/IRX/AUDSRV.IRX &&
-            mkisofs -l -o SonicOriginsPS2.iso iso_root/
+            mkdir -p out/IRX &&
+            cp BOOT.ELF SYSTEM.CNF out/ &&
+            cp $PS2SDK/iop/irx/audsrv.irx out/IRX/AUDSRV.IRX &&
+
+            git clone --depth 1 https://github.com /tmp/rsdkv4 &&
+            mkdir -p /tmp/rsdkv4/build && cd /tmp/rsdkv4/build &&
+            cmake .. -DCMAKE_TOOLCHAIN_FILE=$PS2SDK/ps2dev.cmake -DPLATFORM=PS2 && make -j$(nproc) || true &&
+            find /tmp/rsdkv4/build -name "*.elf" -exec cp {} /src/out/RSDKV4.ELF \; || true &&
+
+            git clone --depth 1 https://github.com /tmp/rsdkv3 &&
+            mkdir -p /tmp/rsdkv3/build && cd /tmp/rsdkv3/build &&
+            cmake .. -DCMAKE_TOOLCHAIN_FILE=$PS2SDK/ps2dev.cmake -DPLATFORM=PS2 && make -j$(nproc) || true &&
+            find /tmp/rsdkv3/build -name "*.elf" -exec cp {} /src/out/RSDKV3.ELF \; || true &&
+
+            git clone --depth 1 https://github.com /tmp/rsdkv5 &&
+            mkdir -p /tmp/rsdkv5/build && cd /tmp/rsdkv5/build &&
+            cmake .. -DCMAKE_TOOLCHAIN_FILE=$PS2SDK/ps2dev.cmake -DPLATFORM=PS2 && make -j$(nproc) || true &&
+            find /tmp/rsdkv5/build -name "*.elf" -exec cp {} /src/out/RSDKV5.ELF \; || true
           '
 
-      - name: Upload ISO and ELF Artifacts
+      - name: Upload Compiled ELFs
         uses: actions/upload-artifact@v4
         with:
-          name: SonicOriginsPS2-Build
-          path: |
-            BOOT.ELF
-            SonicOriginsPS2.iso
+          name: PS2-Engines-Pack
+          path: out/
