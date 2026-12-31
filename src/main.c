@@ -5,7 +5,6 @@
 #include <iopcontrol.h>
 #include <iopheap.h>
 #include <sbv_patches.h>
-#include <libcdvd.h>
 #include <libpad.h>
 #include <audsrv.h>
 #include <gsKit.h>
@@ -64,7 +63,6 @@ static void init_modules(void) {
     SifLoadModule("rom0:SIO2MAN", 0, NULL);
     SifLoadModule("rom0:PADMAN", 0, NULL);
     SifLoadModule("rom0:LIBSD", 0, NULL);
-    sceCdInit(SCECdINoD);
     SifExecModuleBuffer(audsrv_irx, size_audsrv_irx, 0, NULL, &ret);
     audsrv_init();
 }
@@ -77,11 +75,9 @@ static void start_bgm(const char *path) {
     }
     bgm_file = fopen(path, "rb");
     if (!bgm_file) {
-        char fallback[64];
-        snprintf(fallback, sizeof(fallback), "mass:%s", path + 5);
-        char *semi = strchr(fallback, ';');
-        if (semi) *semi = '\0';
-        bgm_file = fopen(fallback, "rb");
+        char alt[64];
+        snprintf(alt, sizeof(alt), "cdrom0:%s", path + 5);
+        bgm_file = fopen(alt, "rb");
     }
     if (bgm_file) {
         fseek(bgm_file, 44, SEEK_SET);
@@ -116,16 +112,6 @@ static void launch_game(const char *elf_path) {
     char clean_path[128];
     strncpy(clean_path, elf_path, sizeof(clean_path) - 1);
     clean_path[sizeof(clean_path) - 1] = '\0';
-
-    FILE *test = fopen(clean_path, "rb");
-    if (!test) {
-        snprintf(clean_path, sizeof(clean_path), "mass:%s", elf_path + 5);
-        char *semi = strchr(clean_path, ';');
-        if (semi) *semi = '\0';
-    } else {
-        fclose(test);
-    }
-
     char *args[1] = { clean_path };
     LoadExecPS2(clean_path, 1, args);
 }
@@ -133,7 +119,6 @@ static void launch_game(const char *elf_path) {
 int main(int argc, char *argv[]) {
     reset_iop();
     init_modules();
-
     padInit(0);
     padPortOpen(0, 0, padBuf);
 
@@ -164,15 +149,12 @@ int main(int argc, char *argv[]) {
     u64 gray     = GS_SETREG_RGBAQ(0xA0, 0xB0, 0xD0, 0x80, 0x00);
     u64 gold     = GS_SETREG_RGBAQ(0xFF, 0xD7, 0x00, 0x80, 0x00);
 
-    int selected = 0;
-    int mania_unlocked = 0;
-    int show_achievements = 0;
+    int selected = 0, mania_unlocked = 0, show_achievements = 0, frame = 0;
     u32 old_pad = 0;
     struct padButtonStatus buttons;
 
-    start_bgm(games[selected].bgm_path);
-
     while (1) {
+        if (frame == 2) start_bgm(games[selected].bgm_path);
         update_bgm_stream();
 
         int state = padGetState(0, 0);
@@ -181,57 +163,38 @@ int main(int argc, char *argv[]) {
                 u32 paddata = 0xffff ^ buttons.btns;
                 u32 new_pad = paddata & ~old_pad;
                 old_pad = paddata;
-
                 int total_visible = mania_unlocked ? 5 : 4;
 
                 if (new_pad & PAD_SELECT && !mania_unlocked) {
-                    mania_unlocked = 1;
-                    selected = 4;
-                    start_bgm(games[selected].bgm_path);
+                    mania_unlocked = 1; selected = 4; start_bgm(games[selected].bgm_path);
                 }
                 if (new_pad & PAD_LEFT) {
-                    selected = (selected - 1 + total_visible) % total_visible;
-                    show_achievements = 0;
-                    start_bgm(games[selected].bgm_path);
+                    selected = (selected - 1 + total_visible) % total_visible; show_achievements = 0; start_bgm(games[selected].bgm_path);
                 }
                 if (new_pad & PAD_RIGHT) {
-                    selected = (selected + 1) % total_visible;
-                    show_achievements = 0;
-                    start_bgm(games[selected].bgm_path);
+                    selected = (selected + 1) % total_visible; show_achievements = 0; start_bgm(games[selected].bgm_path);
                 }
-                if ((new_pad & PAD_TRIANGLE) && selected == 3) {
-                    show_achievements = !show_achievements;
-                }
-                if (new_pad & PAD_CROSS) {
-                    launch_game(games[selected].elf_path);
-                }
+                if ((new_pad & PAD_TRIANGLE) && selected == 3) show_achievements = !show_achievements;
+                if (new_pad & PAD_CROSS) launch_game(games[selected].elf_path);
             }
         }
 
         gsKit_clear(gsGlobal, bg_dark);
-
         gsKit_prim_sprite(gsGlobal, 0, 0, 640, 56, 1, games[selected].accent_color);
         gsKit_fontm_print_scaled(gsGlobal, gsFontM, 24, 14, 2, 0.85f, white, "SONIC ORIGINS COLLECTION - PS2");
-
         gsKit_prim_sprite(gsGlobal, 40, 80, 600, 310, 1, card_bg);
         gsKit_prim_sprite(gsGlobal, 40, 80, 600, 88, 2, games[selected].accent_color);
-
-        gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 110, 3, 0.90f,
-            games[selected].is_secret ? gold : white, games[selected].title);
+        gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 110, 3, 0.90f, games[selected].is_secret ? gold : white, games[selected].title);
         gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 150, 3, 0.65f, gray, games[selected].subtitle);
 
         if (selected == 3 && show_achievements) {
             gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 185, 3, 0.60f, gold, "LOGROS SONIC 3 A.I.R.:");
-            for (int i = 0; i < 5; i++) {
-                gsKit_fontm_print_scaled(gsGlobal, gsFontM, 74, 210 + (i * 18), 3, 0.52f, white, s3_achievements[i]);
-            }
+            for (int i = 0; i < 5; i++) gsKit_fontm_print_scaled(gsGlobal, gsFontM, 74, 210 + (i * 18), 3, 0.52f, white, s3_achievements[i]);
         } else {
             char counter[64];
             snprintf(counter, sizeof(counter), "<  JUEGO %d DE %d  >", selected + 1, mania_unlocked ? 5 : 4);
             gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 220, 3, 0.70f, white, counter);
-            if (selected == 3) {
-                gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 260, 3, 0.55f, gold, "[TRIANGULO] Ver Logros y Extras de S3 A.I.R.");
-            }
+            if (selected == 3) gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 260, 3, 0.55f, gold, "[TRIANGULO] Ver Logros y Extras de S3 A.I.R.");
         }
 
         gsKit_prim_sprite(gsGlobal, 0, 392, 640, 448, 1, card_bg);
@@ -239,7 +202,7 @@ int main(int argc, char *argv[]) {
 
         gsKit_queue_exec(gsGlobal);
         gsKit_sync_flip(gsGlobal);
+        if (frame < 5) frame++;
     }
-
     return 0;
 }
