@@ -111,124 +111,6 @@ static void update_bgm_stream(void) {
         if (n > 0) audsrv_play_audio(audio_buf, n);
     }
 }
-static void launch_game(int idx) {
-    if (bgm_file) { audsrv_stop_audio(); fclose(bgm_file); bgm_file = NULL; }
-    audsrv_quit();
-    char elf[128];
-    strncpy(elf, games[idx].elf_path, sizeof(elf) - 1);
-    elf[sizeof(elf) - 1] = '\0';
-    if (custom_data_paths[idx][0] != '\0') {
-        char *args[2] = { elf, custom_data_paths[idx] };
-        LoadExecPS2(elf, 2, args);
-    } else {
-        char *args[1] = { elf };
-        LoadExecPS2(elf, 1, args);
-    }
-}
-
-typedef struct { char name[128]; int is_dir; } FileItem;
-
-static int list_directory(const char *path, FileItem *items) {
-    int count = 0;
-    if (strcmp(path, "ROOT") == 0) {
-        const char *devs[] = { "mass:/", "mc0:/", "mc1:/", "cdfs:/" };
-        for (int i = 0; i < 4; i++) { strcpy(items[count].name, devs[i]); items[count].is_dir = 1; count++; }
-        return count;
-    }
-    strcpy(items[count].name, ".."); items[count].is_dir = 1; count++;
-    DIR *d = opendir(path);
-    if (!d) return count;
-    struct dirent *ent;
-    while ((ent = readdir(d)) != NULL && count < MAX_ENTRIES) {
-        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
-        strncpy(items[count].name, ent->d_name, 127); items[count].name[127] = '\0';
-        char full[256]; snprintf(full, sizeof(full), "%s%s", path, ent->d_name);
-        struct stat st;
-        items[count].is_dir = (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) ? 1 : 0;
-        count++;
-    }
-    closedir(d);
-    return count;
-}
-
-int main(int argc, char *argv[]) {
-    reset_iop(); init_modules(); load_config();
-    padInit(0); padPortOpen(0, 0, padBuf);
-
-    GSGLOBAL *gsGlobal = gsKit_init_global();
-    gsGlobal->Mode = GS_MODE_NTSC; gsGlobal->Interlace = GS_INTERLACED; gsGlobal->Field = GS_FIELD;
-    gsGlobal->Width = 640; gsGlobal->Height = 448; gsGlobal->PSM = GS_PSM_CT24; gsGlobal->PSMZ = GS_PSMZ_16S;
-    gsGlobal->DoubleBuffering = GS_SETTING_ON; gsGlobal->ZBuffering = GS_SETTING_OFF;
-
-    dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC, D_CTRL_STD_OFF, D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
-    dmaKit_chan_init(DMA_CHANNEL_GIF);
-    gsKit_init_screen(gsGlobal); gsKit_mode_switch(gsGlobal, GS_ONESHOT);
-
-    GSFONTM *gsFontM = gsKit_init_fontm(); gsKit_fontm_upload(gsGlobal, gsFontM); gsFontM->Spacing = 0.85f;
-    u64 bg_dark = GS_SETREG_RGBAQ(0x0B, 0x10, 0x24, 0x80, 0x00), card_bg = GS_SETREG_RGBAQ(0x16, 0x22, 0x48, 0x80, 0x00);
-    u64 white = GS_SETREG_RGBAQ(0xFF, 0xFF, 0xFF, 0x80, 0x00), gray = GS_SETREG_RGBAQ(0xA0, 0xB0, 0xD0, 0x80, 0x00);
-    u64 gold = GS_SETREG_RGBAQ(0xFF, 0xD7, 0x00, 0x80, 0x00), green = GS_SETREG_RGBAQ(0x40, 0xFF, 0x80, 0x80, 0x00);
-
-    int selected = 0, mania_unlocked = 0, show_achievements = 0, frame = 0, browser_open = 0, browser_idx = 0, browser_count = 0;
-    char browser_path[256] = "ROOT";
-    FileItem browser_items[MAX_ENTRIES];
-    u32 old_pad = 0; struct padButtonStatus buttons;
-
-    while (1) {
-        if (frame == 2) start_bgm(games[selected].bgm_path);
-        update_bgm_stream();
-        int state = padGetState(0, 0);
-        if ((state == PAD_STATE_STABLE || state == PAD_STATE_FINDCTP1) && padRead(0, 0, &buttons) != 0) {
-            u32 paddata = 0xffff ^ buttons.btns, new_pad = paddata & ~old_pad; old_pad = paddata;
-            if (browser_open) {
-                if (new_pad & PAD_UP && browser_idx > 0) browser_idx--;
-                if (new_pad & PAD_DOWN && browser_idx < browser_count - 1) browser_idx++;
-                if (new_pad & PAD_CIRCLE) browser_open = 0;
-                if (new_pad & PAD_CROSS && browser_count > 0) {
-                    if (strcmp(browser_path, "ROOT") == 0) { strcpy(browser_path, browser_items[browser_idx].name); browser_idx = 0; browser_count = list_directory(browser_path, browser_items); }
-                    else if (strcmp(browser_items[browser_idx].name, "..") == 0) { strcpy(browser_path, "ROOT"); browser_idx = 0; browser_count = list_directory(browser_path, browser_items); }
-                    else if (browser_items[browser_idx].is_dir) { strcat(browser_path, browser_items[browser_idx].name); strcat(browser_path, "/"); browser_idx = 0; browser_count = list_directory(browser_path, browser_items); }
-                    else { snprintf(custom_data_paths[selected], 256, "%s%s", browser_path, browser_items[browser_idx].name); save_config(); browser_open = 0; }
-                }
-            } else {
-                int total_visible = mania_unlocked ? 5 : 4;
-                if (new_pad & PAD_SELECT && !mania_unlocked) { mania_unlocked = 1; selected = 4; start_bgm(games[selected].bgm_path); }
-                if (new_pad & PAD_LEFT) { selected = (selected - 1 + total_visible) % total_visible; show_achievements = 0; start_bgm(games[selected].bgm_path); }
-                if (new_pad & PAD_RIGHT) { selected = (selected + 1) % total_visible; show_achievements = 0; start_bgm(games[selected].bgm_path); }
-                if (new_pad & PAD_TRIANGLE) {
-                    if (selected == 3) show_achievements = !show_achievements;
-                    else { strcpy(browser_path, "ROOT"); browser_idx = 0; browser_count = list_directory(browser_path, browser_items); browser_open = 1; }
-                }
-                if ((new_pad & PAD_CIRCLE) && selected == 3) { strcpy(browser_path, "ROOT"); browser_idx = 0; browser_count = list_directory(browser_path, browser_items); browser_open = 1; }
-                if (new_pad & PAD_CROSS) launch_game(selected);
-            }
-        }
-        gsKit_clear(gsGlobal, bg_dark);
-        gsKit_prim_sprite(gsGlobal, 0, 0, 640, 56, 1, games[selected].accent_color);
-        gsKit_fontm_print_scaled(gsGlobal, gsFontM, 24, 14, 2, 0.85f, white, "SONIC ORIGINS COLLECTION - PS2");
-        if (browser_open) {
-            gsKit_prim_sprite(gsGlobal, 40, 72, 600, 376, 1, card_bg);
-            char header[128]; snprintf(header, sizeof(header), "ELEGIR %s: %s", selected == 3 ? "ROM .BIN" : "DATA.RSDK", browser_path);
-            gsKit_fontm_print_scaled(gsGlobal, gsFontM, 56, 84, 3, 0.55f, gold, header);
-            int start = (browser_idx > 10) ? browser_idx - 10 : 0;
-            for (int i = start; i < browser_count && i < start + 12; i++) {
-                char line[160]; snprintf(line, sizeof(line), "%s %s%s", (i == browser_idx) ? ">" : " ", browser_items[i].name, browser_items[i].is_dir ? "/" : "");
-                gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 114 + ((i - start) * 20), 3, 0.54f, (i == browser_idx) ? green : white, line);
-            }
-            gsKit_fontm_print_scaled(gsGlobal, gsFontM, 24, 408, 2, 0.55f, white, "[X] Seleccionar    [O] Volver");
-        } else {
-            gsKit_prim_sprite(gsGlobal, 40, 80, 600, 310, 1, card_bg);
-            gsKit_prim_sprite(gsGlobal, 40, 80, 600, 88, 2, games[selected].accent_color);
-            gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 110, 3, 0.90f, games[selected].is_secret ? gold : white, games[selected].title);
-            gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 150, 3, 0.65f, gray, games[selected].subtitle);
-            if (selected == 3 && show_achievements) {
-                gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 185, 3, 0.60f, gold, "LOGROS SONIC 3 A.I.R.:");
-                for (int i = 0; i < 5; i++) gsKit_fontm_print_scaled(gsGlobal, gsFontM, 74, 210 + (i * 18), 3, 0.52f, white, s3_achievements[i]);
-            } else {
-                char counter[64]; snprintf(counter, sizeof(counter), "<  JUEGO %d DE %d  >", selected + 1, mania_unlocked ? 5 : 4);
-                gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 205, 3, 0.70f, white, counter);
-                if (custom_data_paths[selected][0] != '\0') {
-                    char assigned[280]; snprintf(assigned, sizeof(assigned), "Archivo: %s", custom_data_paths[selected]);
                     gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 240, 3, 0.46f, green, assigned);
                 } else {
                     gsKit_fontm_print_scaled(gsGlobal, gsFontM, 64, 240, 3, 0.46f, gray, "Archivo: Sin asignar");
@@ -239,7 +121,7 @@ int main(int argc, char *argv[]) {
             gsKit_fontm_print_scaled(gsGlobal, gsFontM, 24, 408, 2, 0.58f, white, "[IZQ/DER] Cambiar    [X] Iniciar");
         }
         gsKit_queue_exec(gsGlobal); gsKit_sync_flip(gsGlobal);
-        if (frame < 5) frame++;
+        if (!show_warning && frame < 5) frame++;
     }
     return 0;
 }
